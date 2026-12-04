@@ -1,5 +1,5 @@
 # Turn rec-traffic.py snapshots into overlay textures on a bg.cjs basemap grid, plus congestion stats.
-# usage: python3 prep-traffic.py REC_DIR PROJ_JSON OUT_DIR [ZOOM]
+# usage: python3 prep-traffic.py REC_DIR PROJ_JSON OUT_DIR [ZOOM]   (ZOOM 12 uses the z12 core tiles and fills the rest from z10 parents)
 # For every snapshot folder REC_DIR/MMDD-HH/HHMM it stitches the z{ZOOM} (default 10) tiles, crops/scales them onto the
 # basemap's pixel grid (both are web mercator, so it is one affine resample) and writes OUT_DIR/tex/{t_ms}.png with a
 # clean palette: free flow green at low alpha, slow yellow, jammed red, stop-and-go dark red at full alpha (dc.html's
@@ -43,6 +43,10 @@ for folder in sorted(glob.glob(f'{rec}/*/[0-9][0-9][0-9][0-9]')):
     for x, y in need:
         f = f'z{ZT}_{x}_{y}.png'
         if f in have: mos[(y - ty0) * 256:(y - ty0 + 1) * 256, (x - tx0) * 256:(x - tx0 + 1) * 256] = classify(np.asarray(Image.open(f'{folder}/{f}').convert('RGBA')))
+        elif ZT == 12 and os.path.exists(f'{folder}/z10_{x // 4}_{y // 4}.png'):  # outside the z12 core: upscale the z10 parent quadrant
+            par = classify(np.asarray(Image.open(f'{folder}/z10_{x // 4}_{y // 4}.png').convert('RGBA')))
+            q = par[(y % 4) * 64:(y % 4 + 1) * 64, (x % 4) * 64:(x % 4 + 1) * 64]
+            mos[(y - ty0) * 256:(y - ty0 + 1) * 256, (x - tx0) * 256:(x - tx0 + 1) * 256] = np.kron(q, np.ones((4, 4), np.uint8))
     # 204 (no roads) tiles are simply absent; a snapshot with real failures has fewer files than its neighbours -> checked via the log
     box = (fx0 - tx0 * 256, fy0 - ty0 * 256, fx1 - tx0 * 256, fy1 - ty0 * 256)
     cls = np.asarray(Image.fromarray(mos).resize((TW, TH), Image.NEAREST, box=box))
