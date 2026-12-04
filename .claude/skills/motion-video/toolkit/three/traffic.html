@@ -37,7 +37,9 @@ const sm = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x);
 const mins = (c) => { const p = String(c).split(':'); return +p[0] * 60 + +p[1] + (p[2] ? +p[2] / 60 : 0); };
 window.__setup = async (cfg) => {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-  renderer.setPixelRatio(1); renderer.setSize(W, H); document.body.prepend(renderer.domElement);
+  // cfg.ss supersamples (renders at ss x and the browser downsamples to the 1080x1920 frame); cfg.toneMap 'aces' rolls off highlights
+  renderer.setPixelRatio(cfg.ss ?? 1); renderer.setSize(W, H); document.body.prepend(renderer.domElement);
+  if (cfg.toneMap === 'aces') { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = cfg.exposure ?? 1; }
   const scene = new THREE.Scene(); scene.background = new THREE.Color('#0b0d12'); scene.fog = new THREE.Fog('#0b0d12', cfg.fogNear ?? 5000, cfg.fogFar ?? 11000);
   const cam = new THREE.PerspectiveCamera(cfg.fov ?? 34, W / H, 5, cfg.far ?? 1e6); cam.up.set(0, 0, 1);
   const P = cfg.proj, TW = P.w * P.dpr, TH = P.h * P.dpr, Z = 512 * Math.pow(2, P.zoom) * P.dpr;
@@ -45,7 +47,7 @@ window.__setup = async (cfg) => {
   const cx = mx(P.center[0]), cy = my(P.center[1]), toW = (lon, lat) => [(mx(lon) - cx) * Z, -(my(lat) - cy) * Z];
   const loadTex = async (u) => { const t = await new THREE.TextureLoader().loadAsync(u); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
   // ground + a water-coloured apron so the edge never shows
-  const gmat = new THREE.MeshBasicMaterial({ map: await loadTex(cfg.bg), fog: true, color: new THREE.Color(cfg.groundTint ?? '#ffffff') });
+  const gmat = new THREE.MeshBasicMaterial({ map: await loadTex(cfg.bgHi ?? cfg.bg), fog: true, color: new THREE.Color(cfg.groundTint ?? '#ffffff') });
   scene.add(new THREE.Mesh(new THREE.PlaneGeometry(TW, TH), gmat));
   // apron: the basemap's edge pixels stretched outward (texture clamps), so land stays land and ocean stays ocean past the frame
   const ag = new THREE.PlaneGeometry(TW * 40, TH * 40); { const uv = ag.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) - 0.5) * 40 + 0.5, (uv.getY(i) - 0.5) * 40 + 0.5); }
@@ -80,8 +82,8 @@ window.__setup = async (cfg) => {
   const camAt = (s) => { let i = 0; while (i < K.length - 2 && K[i + 1][0] <= s) i++; const a = K[Math.max(0, i - 1)], b = K[i], c = K[Math.min(K.length - 1, i + 1)], d = K[Math.min(K.length - 1, i + 2)];
     const u = c[0] > b[0] ? Math.min(1, Math.max(0, (s - b[0]) / (c[0] - b[0]))) : 0, u2 = u * u, u3 = u2 * u;
     return b.map((_, j) => j === 0 ? s : 0.5 * (2 * b[j] + (-a[j] + c[j]) * u + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * u2 + (-a[j] + 3 * b[j] - 3 * c[j] + d[j]) * u3)); };
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(W, H, { samples: cfg.msaa ?? 4, type: THREE.HalfFloatType })); composer.addPass(new RenderPass(scene, cam));
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), cfg.bloom ?? 0.85, cfg.bloomRadius ?? 0.45, cfg.bloomThreshold ?? 0.55)); composer.addPass(new OutputPass());
+  const SS = cfg.ss ?? 1, composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(W * SS, H * SS, { samples: cfg.msaa ?? 4, type: THREE.HalfFloatType })); composer.setPixelRatio(SS); composer.addPass(new RenderPass(scene, cam));
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(W * SS, H * SS), cfg.bloom ?? 0.85, cfg.bloomRadius ?? 0.45, cfg.bloomThreshold ?? 0.55)); composer.addPass(new OutputPass());
   const DAYS = cfg.days ?? ['Wed', 'Thu', 'Fri', 'Sat'];
   const clock = (T) => { const m = Math.floor((T - cfg.day0) / 60000), d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24, mm = m % 60;
     const dl = cfg.house ? new Date(cfg.day0 + d * 86400000 + 43200000).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/New_York' }).toLowerCase() : ((cfg.dayNames ?? DAYS)[d] ?? '');
