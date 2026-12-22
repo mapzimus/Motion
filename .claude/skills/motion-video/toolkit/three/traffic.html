@@ -161,13 +161,16 @@ window.__setup = async (cfg) => {
   }
   if (stream || cfg.columns === false) cols.visible = false;
   // transit vehicles (cfg.transit = prep-mbta.py output): each a short streak from T - trailSec to T in its line colour,
-  // positions interpolated between polls, fading in and out at the ends of a track
+  // positions interpolated between polls, fading in and out at the ends of a track.
+  // cfg.crowd = [many seats, few seats, full, not reported] colours the buses by their reported crowding instead
   let transit = null;
   if (cfg.transit) {
     const TR = cfg.transit, MC = Object.assign({ red: '#ff3b30', orange: '#ff9500', blue: '#4d8ef0', green: '#2ecc71', cr: '#c86dd7', ferry: '#2fd3c7', bus: '#f4f1ea' }, cfg.modeColors ?? {}),
       MW = Object.assign({ red: 8, orange: 8, blue: 8, green: 7, cr: 8, ferry: 7, bus: 4 }, cfg.modeWidth ?? {}), TRAIL = (cfg.trailSec ?? 45) * 1000;
-    const tks = TR.tracks.map(([m, r, f]) => { const k = f.length / 3, t = new Float64Array(k), x = new Float32Array(k), y = new Float32Array(k);
-      for (let i = 0; i < k; i++) { t[i] = TR.t0 + f[i * 3] * 1000; const [wx, wy] = toW(f[i * 3 + 1] / 1e5, f[i * 3 + 2] / 1e5); x[i] = wx; y[i] = wy; } return { m, t, x, y, c: new THREE.Color(MC[m] ?? '#ffffff'), w: MW[m] ?? 4 }; });
+    const CR = cfg.crowd?.map((c) => new THREE.Color(c)), CW2 = cfg.crowdWidth ?? [4, 6, 8, 3];
+    const crowdAt = (cr, T) => { let l = -1; for (let i = 0; i < cr.length && TR.t0 + cr[i] * 1000 <= T; i += 2) l = cr[i + 1]; return l < 0 ? 3 : l; };
+    const tks = TR.tracks.map(([m, r, f, cr]) => { const k = f.length / 3, t = new Float64Array(k), x = new Float32Array(k), y = new Float32Array(k);
+      for (let i = 0; i < k; i++) { t[i] = TR.t0 + f[i * 3] * 1000; const [wx, wy] = toW(f[i * 3 + 1] / 1e5, f[i * 3 + 2] / 1e5); x[i] = wx; y[i] = wy; } return { m, cr: CR && m === 'bus' ? cr ?? [] : null, t, x, y, c: new THREE.Color(MC[m] ?? '#ffffff'), w: MW[m] ?? 4 }; });
     const N = tks.length, ig = new THREE.InstancedBufferGeometry();
     ig.setAttribute('corner', new THREE.Float32BufferAttribute([0, -1, 1, -1, 1, 1, 0, 1], 2)); ig.setIndex([0, 1, 2, 0, 2, 3]);
     const iH = new Float32Array(N * 2), iD = new Float32Array(N * 2), iL = new Float32Array(N), iW = new Float32Array(N), iC = new Float32Array(N * 3);
@@ -190,7 +193,8 @@ window.__setup = async (cfg) => {
         const fade = Math.min(1, (T - t[0] + 20000) / 20000, (t[t.length - 1] + 20000 - T) / 20000); if (fade <= 0) continue;
         if (T >= t[0] && T <= t[t.length - 1]) counts[tk.m] = (counts[tk.m] ?? 0) + 1;
         const [hx, hy] = at(tk, T), [tx, ty] = at(tk, T - TRAIL); let dx = hx - tx, dy = hy - ty; const L = Math.hypot(dx, dy); if (L > 1e-3) { dx /= L; dy /= L; } else { dx = 1; dy = 0; }
-        iH[n * 2] = hx; iH[n * 2 + 1] = hy; iD[n * 2] = dx; iD[n * 2 + 1] = dy; iL[n] = Math.min(L, 400); iW[n] = tk.w; iC[n * 3] = tk.c.r * fade; iC[n * 3 + 1] = tk.c.g * fade; iC[n * 3 + 2] = tk.c.b * fade; n++; }
+        iH[n * 2] = hx; iH[n * 2 + 1] = hy; iD[n * 2] = dx; iD[n * 2 + 1] = dy; const q = tk.cr ? crowdAt(tk.cr, T) : -1, c = q < 0 ? tk.c : CR[q];
+        iL[n] = Math.min(L, 400); iW[n] = q < 0 ? tk.w : CW2[q]; iC[n * 3] = c.r * fade; iC[n * 3 + 1] = c.g * fade; iC[n * 3 + 2] = c.b * fade; n++; }
       ig.instanceCount = n; for (const k of ['iHead', 'iDir', 'iLen', 'iWid', 'iCol']) ig.attributes[k].needsUpdate = true; return counts; } };
   }
 
