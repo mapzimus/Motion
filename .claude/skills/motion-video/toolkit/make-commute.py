@@ -16,14 +16,15 @@ for t in (13, 22.5): mix += [[t - E, *bus], [t, 0, 0, 1], [t + E, *bus]]
 mix += [[32 - E, *bus], [32, 0, 0, 1], [35, *road]]
 for t in (44, 53): mix += [[t - E, *road], [t, 0, .12, .35], [t + E, *road]]
 mix += [[62, *road]]
-cam = [[0, -71.075, 42.352, -34, 50, 1150], [5, -71.071, 42.346, -26, 55, 900], [18, -71.070, 42.345, -15, 56, 860], [30, -71.071, 42.346, -5, 55, 880], [37, -71.078, 42.350, 0, 40, 1500], [49, -71.082, 42.349, 5, 38, 1560], [62, -71.085, 42.350, 10, 36, 1500]]
+cam = [[0, -71.045, 42.362, -8, 44, 2900], [7, -71.062, 42.356, -14, 50, 1500], [18, -71.064, 42.354, -8, 52, 1380], [31, -71.064, 42.354, -2, 50, 1450], [37, -71.055, 42.358, 0, 40, 2350], [49, -71.055, 42.357, 4, 39, 2300], [62, -71.055, 42.357, 8, 39, 2350]]
 lines = [[.6, 6.4, 'Every beam is a subway train. Every pink bus is low on seats.'], [6.9, 12.6, 'Monday, about a hundred of them at once.'], [13.4, 22.1, 'Tuesday, about the same.'], [22.9, 31.6, 'Wednesday, about seventy.'],
          [32.6, 37.6, 'Now the roads, back on Monday.'], [38, 43.6, 'Yellow is slow. Red is jammed.'], [44.4, 52.6, 'Tuesday was a little worse.'], [53.4, 61.9, 'Wednesday, less than half of it was left.']]
-look = {'house': True, 'fps': FPS, 'day0': day0, 'warp': warp, 'cam': cam, 'mix': mix, 'lines': lines, 'columns': False, 'ss': 1.5, 'bgHi': '/bg-hi.png', 'bgRoads': '/bg-roads.png', 'groundTint': '#808080',
-        'bloom': .36, 'bloomThreshold': .6, 'fogNear': 2600, 'fogFar': 6000, 'crowd': ['#6f86b8', '#ff3f9e', '#ff3f9e', '#3a3f4a'], 'crowdWidth': [2.6, 5, 7, 2], 'modeWidth': {'red': 4, 'orange': 4, 'blue': 4, 'green': 4, 'cr': 3, 'ferry': 2.5}, 'modeColors': {'cr': '#7d3f8a'},
-        'transitMinPx': 3, 'trailSec': 40, 'beams': {'h': .17, 'w': .013, 'gain': .85}, 'city': {'url': '/city.glb', 'lat0': 42.353, 'lon0': -71.068, 'gain': 1.15},
-        'cJam': '#ff3b22', 'cStop': '#f0142c', 'greenA': 0, 'warmA': 0, 'streamFrom': 31, 'streamSpacing': 5, 'laneOff': .9, 'dotSize': 3.4, 'freeDim': .4, 'streakGain': 1.1, 'credit': 'mbta vehicle feed, new england 511 traffic, dec 21 to 23'}
-N = 62 * FPS; warm = lambda f1: 1 if f1 <= 31 * FPS else max(1, f1 - 30 * FPS)  # streams replay from second 31, buses need no warm-up
+look = {'house': True, 'fps': FPS, 'day0': day0, 'warp': warp, 'cam': cam, 'mix': mix, 'lines': lines, 'columns': False, 'ss': 2, 'bgHi': '/bg-hi.png', 'bgRoads': '/bg-roads.png', 'groundTint': '#ffffff',
+        'bloom': .22, 'bloomRadius': .3, 'bloomThreshold': .7, 'fogNear': 5000, 'fogFar': 12000, 'crowd': ['#cfe0ff', '#ff2f98', '#ff2f98', '#7d8798'], 'crowdWidth': [1, 1.6, 1.6, 1], 'modeWidth': {k: 1.6 for k in ('red', 'orange', 'blue', 'green', 'cr', 'ferry')}, 'modeColors': {'cr': '#c77bd6'},
+        'transitMinPx': 1.6, 'trailSec': 45, 'dots': {'bus': 11, 'crowded': 40, 'rail': 16, 'tail': .4}, 'beams': {'h': .06, 'w': .0032, 'gain': .8},
+        'city': {'url': '/city.glb', 'lat0': 42.353, 'lon0': -71.068, 'gain': .5, 'fade': [1100, 1850]},
+        'greenA': 0, 'warmA': 0, 'streamFrom': 31, 'roadLines': {}, 'credit': 'mbta vehicle feed, new england 511 traffic, dec 21 to 23'}
+N = 62 * FPS; warm = lambda f1: 1
 N = 62 * FPS; still = [int(x) for x in sys.argv[3].split(',')] if len(sys.argv) > 3 else None
 job = {'page': 'traffic.html', 'look': look, 'extraJson': {'transit': f'{W}/transit.json', 'traffic': f'{W}/tr/traffic.json', 'roads': f'{W}/tr/roads.json'},
        'assets': {'/fonts/': 'fonts/', '/traffic/': f'{W}/tr/tex/', '/bg-hi.png': f'{W}/bg-hi.png', '/city.glb': f'{W}/city.glb', '/bg-roads.png': f'{W}/bg-roads.png'}, 'total': N, 'warm': N, 'jpegQ': 95,
