@@ -18,7 +18,7 @@ for t in (44, 53): mix += [[t - E, *road], [t, 0, .12, .35], [t + E, *road]]
 mix += [[62, *road]]
 cam = [[0, -71.045, 42.362, -8, 44, 2900], [7, -71.062, 42.356, -14, 50, 1500], [18, -71.064, 42.354, -8, 52, 1380], [31, -71.064, 42.354, -2, 50, 1450], [37, -71.055, 42.358, 0, 40, 2350], [49, -71.055, 42.357, 4, 39, 2300], [62, -71.055, 42.357, 8, 39, 2350]]
 lines = [[.6, 6.4, 'Every beam is a subway train. Every pink bus is low on seats.'], [6.9, 12.6, 'Monday, about a hundred of them at once.'], [13.4, 22.1, 'Tuesday, about the same.'], [22.9, 31.6, 'Wednesday, about seventy.'],
-         [32.6, 37.6, 'Now the roads, back on Monday.'], [38, 43.6, 'Yellow is slow. Red is jammed.'], [44.4, 52.6, 'Tuesday was a little worse.'], [53.4, 61.9, 'Wednesday, less than half of it was left.']]
+         [32.6, 37.6, 'Now the roads, back on Monday.'], [38, 43.6, 'Yellow is slow. Red is jammed.'], [44.4, 52.6, 'Tuesday, about as bad.'], [53.4, 61.9, 'Wednesday, less than half of it was left.']]
 look = {'house': True, 'fps': FPS, 'day0': day0, 'warp': warp, 'cam': cam, 'mix': mix, 'lines': lines, 'columns': False, 'ss': 2, 'bgHi': '/bg-hi.png', 'bgRoads': '/bg-roads.png', 'groundTint': '#ffffff',
         'bloom': .22, 'bloomRadius': .3, 'bloomThreshold': .7, 'fogNear': 5000, 'fogFar': 12000, 'crowd': ['#cfe0ff', '#ff2f98', '#ff2f98', '#7d8798'], 'crowdWidth': [1, 1.6, 1.6, 1], 'modeWidth': {k: 1.6 for k in ('red', 'orange', 'blue', 'green', 'cr', 'ferry')}, 'modeColors': {'cr': '#c77bd6'},
         'transitMinPx': 1.6, 'trailSec': 45, 'dots': {'bus': 11, 'crowded': 40, 'rail': 16, 'tail': .4}, 'beams': {'h': .06, 'w': .0032, 'gain': .8},
