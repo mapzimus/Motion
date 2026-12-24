@@ -13,11 +13,11 @@ for c in R['ch']:   # the northbound expressway, Neponset to the tunnel
     if c['k'] == 0 and len(P) > 50 and P[-1][1] - P[0][1] > 4000 and (best is None or len(P) > len(best)): best = P
 paths = {'i93n': [v for p in best for v in p]}; import math
 L93 = sum(math.hypot((a[0] - b[0]) * .8223, (a[1] - b[1]) * 1.1107) for a, b in zip(best, best[1:])); print('I-93 path %.1f km' % (L93 / 1000))
-road = {'id': 'i93n', 'u0': 500, 'u1': L93 - 500, 'd': [560, 760], 'el': [21, 19], 'az': [-7, 9]}
+road = {'id': 'i93n', 'u0': 2300, 'u1': L93 - 1900, 'd': [640, 800], 'el': [22, 19], 'az': [-7, 9]}
 S = [
  dict(s0=0, s1=13, t0=T(21, '7:47:05'), t1=T(21, '7:50:20'), set='am', snap='mon1', beams=.8, fade=[.8, 0], keys=[K(0, 230, 14, 13, rel=True, lead=60, **bus), K(5, 330, 4, 13, rel=True, lead=110, **bus), K(9, 480, -8, 17, rel=True, lead=160, **bus), K(13, 900, -14, 24, rel=True, lead=250, **bus)],
       lines=[[1.2, 5.6, 'This bus is full.'], [6, 11.4, 'It’s Monday, and it’s the 111 over the Tobin Bridge.']]),
- dict(s0=13, s1=29, t0=T(21, '7:50:20'), t1=T(21, '7:59:00'), set='am', snap='mon1', keys=[K(13, 1500, 212, 21, at=[-71.0600, 42.3665, 40]), K(18, 2500, 188, 24, at=[-71.0600, 42.3600, 40]), K(24, 3700, 156, 23, at=[-71.0600, 42.3560, 60]), K(29, 4700, 134, 20, at=[-71.0590, 42.3550, 80])],
+ dict(s0=13, s1=29, t0=T(21, '7:50:20'), t1=T(21, '7:59:00'), set='am', snap='mon1', fade=[0, .4], keys=[K(9, 480, -8, 17, rel=True, lead=160, hdT=T(21, '7:50:20'), **bus), K(13, 900, -14, 24, rel=True, lead=250, hdT=T(21, '7:50:20'), **bus), K(18.5, 2400, 192, 25, at=[-71.0600, 42.3610, 40]), K(24, 3700, 156, 23, at=[-71.0600, 42.3560, 60]), K(29, 4700, 134, 20, at=[-71.0590, 42.3550, 80])],
       lines=[[14.2, 19.4, 'About a hundred more are running low on seats.'], [20.4, 26.6, 'Every beam of light is a subway train.']]),
  dict(s0=29, s1=42, t0=T(21, '7:40:22'), t1=T(21, '7:42:14'), set='am', snap='mon1', keys=[K(29, 330, -38, 10, rel=True, lead=60, plane='RPA5698'), K(35, 380, -8, 12, rel=True, lead=80, plane='RPA5698'), K(42, 620, 30, 16, rel=True, lead=60, plane='RPA5698')], fade=[.4, .2],
       lines=[[30.2, 35.4, 'Minutes earlier, this flight landed from the north.']]),
