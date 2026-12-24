@@ -28,7 +28,7 @@ scene(7, 21, '17:42:00', '17:48:30', 'm2', 'm2', [(0, -71.0560, 42.3610, 20, 230
 scene(5, 21, '17:45:20', '17:52:20', 'm2', 'm2', [(0, -71.0880, 42.2930, 250, 5200, 8, 42), (5, -71.0910, 42.2850, 280, 3900, 20, 52)], [(.25, 4.7, 'A helicopter circles Mattapan.')], bigP=2.4, heliW=3.2, beams=.4, beamH=500, big=1.4)
 # Tuesday
 day(22, 'am', 'tue', 'Tuesday', '1 in 6', [(5.4, 8.2, 'Busiest minute:\n469 buses and trains moving.')])
-scene(8.5, 22, '7:21:30', '7:30:00', 'am', 'tue', [(0, -71.0200, 42.3620, 120, 4300, 122, 11), (4.5, -71.0040, 42.3585, 80, 2900, 131, 8), (8.5, -71.0010, 42.3575, 80, 2500, 136, 8)], [(.25, 8.2, '20 planes land in one hour.')], bigP=1, beams=1, busK=1, credit='logan arrivals, tuesday 7 to 8 am. ads-b positions.')
+scene(8.5, 22, '7:21:30', '7:30:00', 'am', 'tue', [(0, -71.0200, 42.3620, 120, 4300, 122, 11), (4.5, -71.0040, 42.3585, 80, 2900, 131, 8), (8.5, -71.0010, 42.3575, 80, 2500, 136, 8)], [(.25, 8.2, '23 planes land in one hour.')], bigP=1, beams=1, busK=1, credit='logan arrivals, tuesday 7 to 8 am. ads-b positions.')
 scene(9, 22, '16:20:00', '16:29:00', 't2', 't2', [(0, -71.0640, 42.3520, 50, 3300, 226, 24), (4.5, -71.0730, 42.3470, 50, 3600, 240, 21), (9, -71.0850, 42.3430, 50, 3900, 256, 19)], [(.25, 8.7, 'Worst hour: 4 to 5 pm', WHITE, 'buses crowded', '1 in 5')], beams=1, busK=0, fullK=1.7, credit='worst of the 12 hours recorded monday to wednesday. crowded = few seats left or full.')
 # Wednesday
 day(23, 'am', 'wed0', 'Wednesday', '1 in 9')
