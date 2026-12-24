@@ -5,6 +5,8 @@
 # Metres around 42.353, -71.055 on the page's mercator plane (x east, y north, z up).
 import bpy, json, math, struct, sys, time, collections
 import numpy as np
+# SUBWAY (env) = a snap-vehicles.py file: buildings standing on surface subway track are left out, so trains don't run through them.
+import os
 mass, ma, out = sys.argv[1:4]; az, el = float(sys.argv[4]), float(sys.argv[5]); SPP = int(sys.argv[6]) if len(sys.argv) > 6 else 24
 LON0, LAT0 = -71.055, 42.353; M = 40075016.686 * math.cos(math.radians(LAT0)); my = lambda la: (1 - math.log(math.tan(math.radians(la)) + 1 / math.cos(math.radians(la))) / math.pi) / 2; Y0 = my(LAT0)
 W = lambda lo, la: ((lo - LON0) / 360 * M, -(my(la) - Y0) * M)
@@ -17,6 +19,32 @@ for a, rings in json.load(open(ma)):
     cx, cy = np.mean(P, 0); A = abs(sum(P[i - 1][0] * P[i][1] - P[i][0] * P[i - 1][1] for i in range(len(P)))) / 2
     if (x0 < cx < x1 and y0 < cy < y1) or A < 55: continue
     r = (int(abs(cx) * 7 + abs(cy) * 13) % 100) / 100; BL.append((P, 7.5 + 3.5 * r if A < 260 else 9 + 5 * r if A < 900 else 11 + 9 * r if A < 5000 else 10 + 5 * r))
+TK = collections.defaultdict(list)
+if os.environ.get('SUBWAY'):
+    d = json.load(open(os.environ['SUBWAY'])); use = {v['sh'] for v in d['veh'] if v['sh'] and v['m'] in ('red', 'orange', 'blue', 'green')}
+    for k in use:
+        q = d['shapes'][k]; P = [W(q[i] / 1e5, q[i + 1] / 1e5) for i in range(0, len(q), 2)]
+        for a, b in zip(P, P[1:]):
+            n = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) / 5))
+            for i in range(n): x, y = a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n; TK[int(x // 50), int(y // 50)].append((x, y))
+    # downtown (the tunnels) keeps its buildings, except beside the Lechmere viaduct and the Longfellow
+    r = [(W(-71.0785, 42.3650), W(-71.0640, 42.3716)), (W(-71.0858, 42.3600), W(-71.0693, 42.3635))]; tun = (W(-71.0800, 42.3400), W(-71.0540, 42.3660)); kend = (W(-71.1100, 42.3560), W(-71.0850, 42.3900))
+    IN = lambda p, b: b[0][0] < p[0] < b[1][0] and b[0][1] < p[1] < b[1][1]
+    def blocked(P):
+        xs, ys = [p[0] for p in P], [p[1] for p in P]; c = (sum(xs) / len(xs), sum(ys) / len(ys))
+        if (IN(c, tun) or IN(c, kend)) and not any(IN(c, b) for b in r): return False
+        for gx in range(int((min(xs) - 4) // 50), int((max(xs) + 4) // 50) + 1):
+            for gy in range(int((min(ys) - 4) // 50), int((max(ys) + 4) // 50) + 1):
+                for x, y in TK.get((gx, gy), ()):
+                    s = False
+                    for i in range(len(P)):
+                        (x1, y1), (x2, y2) = P[i - 1], P[i]
+                        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1: s = not s
+                        L = (x2 - x1) ** 2 + (y2 - y1) ** 2 or 1; u = max(0, min(1, ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / L))
+                        if (x1 + (x2 - x1) * u - x) ** 2 + (y1 + (y2 - y1) * u - y) ** 2 < 9: return True
+                    if s: return True
+        return False
+    keep = [not blocked(P) for P, _ in BL]; nd = sum(keep[:nd]); print('left out on track:', keep.count(False)); BL = [b for b, k in zip(BL, keep) if k]
 V, F, C, BI = [], [], [], []
 for i, (P, h) in enumerate(BL):
     if sum(P[k - 1][0] * P[k][1] - P[k][0] * P[k - 1][1] for k in range(len(P))) < 0: P = P[::-1]
