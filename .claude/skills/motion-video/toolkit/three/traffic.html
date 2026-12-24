@@ -32,6 +32,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const W = 1080, H = 1920;
 const sm = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
 const mins = (c) => { const p = String(c).split(':'); return +p[0] * 60 + +p[1] + (p[2] ? +p[2] / 60 : 0); };
@@ -49,6 +50,9 @@ window.__setup = async (cfg) => {
   // ground + a water-coloured apron so the edge never shows
   const gmat = new THREE.MeshBasicMaterial({ map: await loadTex(cfg.bgHi ?? cfg.bg), fog: true, color: new THREE.Color(cfg.groundTint ?? '#ffffff') });
   scene.add(new THREE.Mesh(new THREE.PlaneGeometry(TW, TH), gmat));
+  // cfg.bgRoads: the same map without rail lines, faded in with the traffic layer (a red rail line reads as a jam otherwise)
+  let gmat2 = null;
+  if (cfg.bgRoads) { gmat2 = new THREE.MeshBasicMaterial({ map: await loadTex(cfg.bgRoads), fog: true, transparent: true, opacity: 0, depthWrite: false, color: gmat.color }); const g2 = new THREE.Mesh(new THREE.PlaneGeometry(TW, TH), gmat2); g2.position.z = 0.1; g2.renderOrder = -1; scene.add(g2); }
   // apron: the basemap's edge pixels stretched outward (texture clamps), so land stays land and ocean stays ocean past the frame
   const ag = new THREE.PlaneGeometry(TW * 40, TH * 40); { const uv = ag.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) - 0.5) * 40 + 0.5, (uv.getY(i) - 0.5) * 40 + 0.5); }
   // a tiny copy of the basemap, so stretched edge pixels blur into soft land / water instead of road streaks
@@ -63,6 +67,17 @@ window.__setup = async (cfg) => {
     fragmentShader: `uniform sampler2D uA; uniform sampler2D uB; uniform float uMix; uniform float uG; uniform float uW; varying vec2 vUv;
       void main(){ vec4 c = mix(texture2D(uA, vUv), texture2D(uB, vUv), uMix); float warm = step(0.7, c.a); gl_FragColor = vec4(c.rgb, c.a * mix(uG, uW, warm)); }` });
   const tp = new THREE.Mesh(new THREE.PlaneGeometry(TW, TH), tmat); tp.position.z = 0.5; scene.add(tp);
+  // cfg.mix [[sec, transit, traffic, city], ...]: layer strengths over the video, eased between keys (default all on)
+  const MIX = cfg.mix ?? [[0, 1, 1, 1]];
+  const mixAt = (s) => { if (s <= MIX[0][0]) return MIX[0]; for (let i = 0; i < MIX.length - 1; i++) if (s <= MIX[i + 1][0]) { const a = MIX[i], b = MIX[i + 1], u = b[0] > a[0] ? sm((s - a[0]) / (b[0] - a[0])) : 1; return a.map((v, j) => v + (b[j] - v) * u); } return MIX[MIX.length - 1]; };
+  // downtown from blender/bake-city.py (light already baked into the vertex colours): cfg.city = {url, lat0, lon0, gain}
+  let cityMat = null;
+  if (cfg.city) { const g = await new GLTFLoader().loadAsync(cfg.city.url), k = Z / (40075016.686 * Math.cos(cfg.city.lat0 * Math.PI / 180)), [ox, oy] = toW(cfg.city.lon0, cfg.city.lat0);
+    cityMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: true, transparent: true, side: THREE.DoubleSide });
+    // cfg.city.fade = [r0, r1] metres from the model centre: buildings melt into the map instead of ending at the data's box
+    if (cfg.city.fade) cityMat.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vM;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvM = position.xy;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vM;').replace('#include <opaque_fragment>', `diffuseColor.a *= 1.0 - smoothstep(${cfg.city.fade[0].toFixed(1)}, ${cfg.city.fade[1].toFixed(1)}, length(vM * vec2(1.0, 1.34)));\n#include <opaque_fragment>`); };
+    g.scene.traverse((o) => { if (o.isMesh) o.material = cityMat; }); g.scene.scale.setScalar(k); g.scene.position.set(ox, oy, 0.3); scene.add(g.scene); }
   // jam columns
   const C = cfg.data, CW = C.cell * TW / (C.w * C.cell), NMAX = cfg.maxCols ?? 30000;
   const colH = cfg.colH ?? { 2: 5, 3: 18, 4: 36 }, COL = { 2: new THREE.Color(cfg.cSlow ?? '#ffcf33'), 3: new THREE.Color(cfg.cJam ?? '#ff3b22'), 4: new THREE.Color(cfg.cStop ?? '#ff1f6a') };
@@ -107,7 +122,7 @@ window.__setup = async (cfg) => {
   // set by the 511 class under them (free / slow / jammed / stop-and-go), so they bunch up and crawl where it jams.
   // Particles are illustrative, not counted cars. Deterministic: state replays from frame 0 (the harness passes k during warm-up).
   let stream = null;
-  if (cfg.roads) {
+  if (cfg.roads && !cfg.roadLines) {
     const SPC = cfg.streamSpacing ?? 6, OFF = cfg.laneOff ?? 1.4, VS = [0, ...(cfg.streamSpeeds ?? [70, 26, 9, 3.5])];
     const polys = cfg.roads.lines.map((L) => { let Q = []; for (let q = 0; q < L.length; q += 2) Q.push([L[q] - TW / 2, TH / 2 - L[q + 1]]);
       for (let it = 0; it < 2 && Q.length > 2; it++) { const N = [Q[0]]; for (let q = 0; q < Q.length - 1; q++) { const [ax, ay] = Q[q], [bx, by] = Q[q + 1]; N.push([.75 * ax + .25 * bx, .75 * ay + .25 * by], [.25 * ax + .75 * bx, .25 * ay + .75 * by]); } N.push(Q[Q.length - 1]); Q = N; }
@@ -156,10 +171,35 @@ window.__setup = async (cfg) => {
       iH[q * 2] = tmp[0]; iH[q * 2 + 1] = tmp[1]; iD[q * 2] = tmp[2]; iD[q * 2 + 1] = tmp[3];
       iL[q] = 2 + pv[q] * (cfg.trail ?? 0.09); iW[q] = (cfg.dotSize ?? 4) * 0.5 * sz; iC[q * 3] = cc.r * dim; iC[q * 3 + 1] = cc.g * dim; iC[q * 3 + 2] = cc.b * dim; }
       for (const k of ['iHead', 'iDir', 'iLen', 'iWid', 'iCol']) ig.attributes[k].needsUpdate = true; };
-    reset(); stream = { reset, step, draw, last: -Infinity, n };
+    reset(); stream = { reset, step, draw, last: -Infinity, n, mat: smat, mesh: streaks };
     window.__peakInfo.particles = n;
   }
   if (stream || cfg.columns === false) cols.visible = false;
+  // cfg.roadLines = {px, free, slow, jam, stop}: every traced road as one smooth, continuous line coloured by its 511 class
+  let rlines = null;
+  if (cfg.roads && cfg.roadLines) {
+    const RL = cfg.roadLines, segs = [], owner = [];
+    for (const L of cfg.roads.lines) { let Q = []; for (let q = 0; q < L.length; q += 2) Q.push([L[q] - TW / 2, TH / 2 - L[q + 1]]);
+      const R = [Q[0]]; for (let q = 1; q < Q.length; q++) { const [ax, ay] = Q[q - 1], [bx, by] = Q[q], m = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay) / 3)); for (let r = 1; r <= m; r++) R.push([ax + (bx - ax) * r / m, ay + (by - ay) * r / m]); } Q = R;
+      for (let it = 0; it < 6; it++) Q = Q.map((p, i) => i === 0 || i === Q.length - 1 ? p : [(Q[i - 1][0] + 2 * p[0] + Q[i + 1][0]) / 4, (Q[i - 1][1] + 2 * p[1] + Q[i + 1][1]) / 4]);
+      const id = owner.length; owner.push(Q.length); for (let q = 1; q < Q.length; q++) segs.push([Q[q - 1], Q[q], q === 1, q === Q.length - 1]); }
+    const n = segs.length, g = new THREE.InstancedBufferGeometry(), a = new Float32Array(n * 4), c0 = new Float32Array(n * 3), c1 = new Float32Array(n * 3), w = new Float32Array(n * 2);
+    segs.forEach(([p, q], i) => a.set([p[0], p[1], q[0], q[1]], i * 4));
+    g.setAttribute('corner', new THREE.Float32BufferAttribute([0, -1, 1, -1, 1, 1, 0, 1], 2)); g.setIndex([0, 1, 2, 0, 2, 3]);
+    g.setAttribute('ab', new THREE.InstancedBufferAttribute(a, 4)); g.setAttribute('c0', new THREE.InstancedBufferAttribute(c0, 3)); g.setAttribute('c1', new THREE.InstancedBufferAttribute(c1, 3)); g.setAttribute('w', new THREE.InstancedBufferAttribute(w, 2)); g.instanceCount = n;
+    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+      uniforms: { uA: { value: 1 }, uK: { value: 2 * Math.tan((cfg.fov ?? 34) * Math.PI / 360) / H } },
+      vertexShader: `attribute vec2 corner; attribute vec4 ab; attribute vec3 c0; attribute vec3 c1; attribute vec2 w; uniform float uK; varying float vY; varying vec3 vC;
+        void main(){ vec2 d = normalize(ab.zw - ab.xy + 1e-5), n = vec2(-d.y, d.x), p = mix(ab.xy, ab.zw, corner.x); float px = -(modelViewMatrix * vec4(p, 1.0, 1.0)).z * uK; p += n * corner.y * mix(w.x, w.y, corner.x) * px + d * (corner.x * 2.0 - 1.0) * 0.4 * px;
+          vY = corner.y; vC = mix(c0, c1, corner.x); gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0, 1.0); }`,
+      fragmentShader: `uniform float uA; varying float vY; varying vec3 vC; void main(){ float y = abs(vY); gl_FragColor = vec4(vC * (smoothstep(0.62, 0.3, y) + 0.22 * (1.0 - y)) * uA, 1.0); }` });
+    const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 6; scene.add(mesh);
+    const LV = [null, RL.free ?? '#1d5a43', RL.slow ?? '#ffc940', RL.jam ?? '#ff4a2e', RL.stop ?? '#ff2038'].map((c) => c && new THREE.Color(c)), PX = RL.px ?? [0, 1.6, 3.4, 4.4, 5];
+    const at = (M, x, y) => { const cx = Math.floor((x + TW / 2) / C.cell), cy = Math.floor((TH / 2 - y) / C.cell); let v = 1; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const k = M.get((cy + dy) * C.w + cx + dx); if (k > v) v = k; } return v; };
+    const cc = new THREE.Color(), t2 = new THREE.Color();
+    rlines = { mesh, m, draw: (A, B, u) => { const V = new Float32Array(n * 2); for (let i = 0; i < n; i++) { const j = i * 4; for (const e of [0, 1]) { const x = a[j + e * 2], y = a[j + e * 2 + 1], ca = at(A, x, y), cb = at(B, x, y); cc.copy(LV[ca]).lerp(t2.copy(LV[cb]), u); (e ? c1 : c0).set([cc.r, cc.g, cc.b], i * 3); w[i * 2 + e] = PX[ca] * (1 - u) + PX[cb] * u; } }
+      for (const k of ['c0', 'c1', 'w']) g.attributes[k].needsUpdate = true; } };
+  }
   // transit vehicles (cfg.transit = prep-mbta.py output): each a short streak from T - trailSec to T in its line colour,
   // positions interpolated between polls, fading in and out at the ends of a track.
   // cfg.crowd = [many seats, few seats, full, not reported] colours the buses by their reported crowding instead
@@ -188,24 +228,51 @@ window.__setup = async (cfg) => {
     const at = (tk, T) => { const t = tk.t; let lo = 0, hi = t.length - 1; if (T <= t[0]) return [tk.x[0], tk.y[0]]; if (T >= t[hi]) return [tk.x[hi], tk.y[hi]];
       while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (t[mid] <= T) lo = mid; else hi = mid; } const f = (T - t[lo]) / (t[hi] - t[lo]); return [tk.x[lo] + (tk.x[hi] - tk.x[lo]) * f, tk.y[lo] + (tk.y[hi] - tk.y[lo]) * f]; };
     const counts = {};
-    transit = { draw: (T) => { let n = 0; for (const k in counts) counts[k] = 0;
+    // light beams over the subway trains (cfg.beams = {h, w, modes, gain}): a soft column facing the camera, bright at the foot, fading upward
+    const BM = cfg.beams, bg = new THREE.InstancedBufferGeometry(), bP = new Float32Array(N * 2), bC = new Float32Array(N * 3); let bmesh = null, bmat = null;
+    if (BM) { bg.setAttribute('corner', new THREE.Float32BufferAttribute([-1, 0, 1, 0, 1, 1, -1, 1], 2)); bg.setIndex([0, 1, 2, 0, 2, 3]);
+      bg.setAttribute('iPos', new THREE.InstancedBufferAttribute(bP, 2)); bg.setAttribute('iCol', new THREE.InstancedBufferAttribute(bC, 3));
+      bmat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uH: { value: 1 }, uW: { value: 1 }, uGain: { value: 1 } },
+        vertexShader: `attribute vec2 corner; attribute vec2 iPos; attribute vec3 iCol; uniform float uH; uniform float uW; varying vec2 vUV; varying vec3 vC;
+          void main(){ vUV = corner; vC = iCol; vec4 p = modelViewMatrix * vec4(iPos, 1.5 + corner.y * uH, 1.0); p.x += corner.x * uW; gl_Position = projectionMatrix * p; }`,
+        fragmentShader: `uniform float uGain; varying vec2 vUV; varying vec3 vC; void main(){ float x = vUV.x, up = 1.0 - vUV.y; float glow = exp(-x * x * 7.0) * up * up * 0.55, core = exp(-x * x * 160.0) * pow(up, 1.3);
+          gl_FragColor = vec4((vC * (glow + core) + vec3(0.5) * core * up * up) * uGain, 1.0); }` });
+      bmesh = new THREE.Mesh(bg, bmat); bmesh.frustumCulled = false; bmesh.renderOrder = 12; scene.add(bmesh); }
+    // cfg.dots = {bus, crowded, rail, tail}: small bright points with a faint tail, as in the October Boston videos (sizes in screen px)
+    const DT = cfg.dots, dg = new THREE.BufferGeometry(), dP = new Float32Array(N * 3), dC = new Float32Array(N * 3), dS = new Float32Array(N); let dmesh = null;
+    if (DT) { dg.setAttribute('position', new THREE.BufferAttribute(dP, 3)); dg.setAttribute('aCol', new THREE.BufferAttribute(dC, 3)); dg.setAttribute('aSize', new THREE.BufferAttribute(dS, 1));
+      dmesh = new THREE.Points(dg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, uniforms: { uS: { value: cfg.ss ?? 1 } },
+        vertexShader: `attribute vec3 aCol; attribute float aSize; uniform float uS; varying vec3 vC; varying float vWh; void main(){ vC = aCol; vWh = aSize > 24.0 ? 0.08 : 0.45; gl_PointSize = aSize * uS; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `varying vec3 vC; varying float vWh; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard; float core = smoothstep(0.42, 0.26, d), glow = pow(1.0 - d, 2.5) * 0.45; gl_FragColor = vec4(mix(vC, vec3(1.0), core * vWh) * (core + glow), 1.0); }` }));
+      dmesh.frustumCulled = false; dmesh.renderOrder = 13; scene.add(dmesh); }
+    const BSET = new Set(BM?.modes ?? ['red', 'orange', 'blue', 'green']);
+    transit = { draw: (T, A = 1, camH = 1) => { let n = 0, nb = 0; for (const k in counts) counts[k] = 0; mesh.visible = A > 0.004; if (bmesh) bmesh.visible = mesh.visible;
       for (const tk of tks) { const t = tk.t; if (T < t[0] - 20000 || T > t[t.length - 1] + 20000) continue;
-        const fade = Math.min(1, (T - t[0] + 20000) / 20000, (t[t.length - 1] + 20000 - T) / 20000); if (fade <= 0) continue;
+        const fade = Math.min(1, (T - t[0] + 20000) / 20000, (t[t.length - 1] + 20000 - T) / 20000) * A; if (fade <= 0) continue;
         if (T >= t[0] && T <= t[t.length - 1]) counts[tk.m] = (counts[tk.m] ?? 0) + 1;
         const [hx, hy] = at(tk, T), [tx, ty] = at(tk, T - TRAIL); let dx = hx - tx, dy = hy - ty; const L = Math.hypot(dx, dy); if (L > 1e-3) { dx /= L; dy /= L; } else { dx = 1; dy = 0; }
         iH[n * 2] = hx; iH[n * 2 + 1] = hy; iD[n * 2] = dx; iD[n * 2 + 1] = dy; const q = tk.cr ? crowdAt(tk.cr, T) : -1, c = q < 0 ? tk.c : CR[q];
-        iL[n] = Math.min(L, 400); iW[n] = q < 0 ? tk.w : CW2[q]; iC[n * 3] = c.r * fade; iC[n * 3 + 1] = c.g * fade; iC[n * 3 + 2] = c.b * fade; n++; }
+        iL[n] = Math.min(L, 400); iW[n] = q < 0 ? tk.w : CW2[q]; iC[n * 3] = c.r * fade; iC[n * 3 + 1] = c.g * fade; iC[n * 3 + 2] = c.b * fade;
+        if (DT) { const tl = DT.tail ?? 0.35; iW[n] = 0; iC[n * 3] *= tl; iC[n * 3 + 1] *= tl; iC[n * 3 + 2] *= tl; dP[n * 3] = hx; dP[n * 3 + 1] = hy; dP[n * 3 + 2] = 2; dC[n * 3] = c.r * fade; dC[n * 3 + 1] = c.g * fade; dC[n * 3 + 2] = c.b * fade; dS[n] = tk.m === 'bus' ? (q === 1 || q === 2 ? DT.crowded : DT.bus) : DT.rail; }
+        n++;
+        if (BM && BSET.has(tk.m)) { bP[nb * 2] = hx; bP[nb * 2 + 1] = hy; bC[nb * 3] = tk.c.r * fade; bC[nb * 3 + 1] = tk.c.g * fade; bC[nb * 3 + 2] = tk.c.b * fade; nb++; } }
+      if (DT) { dg.setDrawRange(0, n); dmesh.visible = mesh.visible; for (const k of ['position', 'aCol', 'aSize']) dg.attributes[k].needsUpdate = true; }
+      if (BM) { bg.instanceCount = nb; bg.attributes.iPos.needsUpdate = true; bg.attributes.iCol.needsUpdate = true; bmat.uniforms.uH.value = camH * (BM.h ?? 0.16); bmat.uniforms.uW.value = camH * (BM.w ?? 0.012); bmat.uniforms.uGain.value = BM.gain ?? 1; }
       ig.instanceCount = n; for (const k of ['iHead', 'iDir', 'iLen', 'iWid', 'iCol']) ig.attributes[k].needsUpdate = true; return counts; } };
   }
 
   window.__frame = async (T, draw, k) => {
     if (!Number.isFinite(T)) return;
     let i = 0; while (i < TS.length - 2 && TS[i + 1] <= T) i++; const j = Math.min(i + 1, TS.length - 1), u = TS[j] > TS[i] ? sm((T - TS[i]) / (TS[j] - TS[i])) : 0;
-    if (stream && k !== undefined) { if (k <= stream.last) stream.reset(); if (k >= 0) stream.step(snapMap[i], snapMap[j], u); stream.last = k; }
+    if (stream && k !== undefined && k / fps >= (cfg.streamFrom ?? 0)) { if (k <= stream.last) stream.reset(); if (k >= 0) stream.step(snapMap[i], snapMap[j], u); stream.last = k; }
     if (!draw) return;
-    const s = Math.max(0, (k ?? 0) / fps);
-    if (stream) stream.draw();
-    if (transit) { const c = transit.draw(T), ce = document.getElementById('cnt');
+    const s = Math.max(0, (k ?? 0) / fps), [, wT, wR, wC] = mixAt(s);
+    if (gmat2) gmat2.opacity = sm((s - (cfg.streamFrom ?? 0)) / 2);
+    if (cityMat) cityMat.color.setScalar((cfg.city.gain ?? 1) * wC);
+    if (stream) { stream.mesh.visible = wR > 0.004; stream.mat.uniforms.uGain.value = (cfg.streakGain ?? 1) * wR; if (stream.mesh.visible) stream.draw(); }
+    if (rlines) { rlines.mesh.visible = wR > 0.004; rlines.m.uniforms.uA.value = wR; if (rlines.mesh.visible) rlines.draw(snapMap[i], snapMap[j], u); }
+    tmat.uniforms.uG.value = (cfg.greenA ?? 0.55) * wR; tmat.uniforms.uW.value = (cfg.warmA ?? 1) * wR; tp.visible = wR > 0.004;
+    if (transit) { const c = transit.draw(T, wT, camAt(s)[5]), ce = document.getElementById('cnt');
       if (ce && cfg.counter) { const K = cfg.transit.counts; let r = null; if (K) { let lo = 0; while (lo < K.length - 1 && K[lo + 1][0] <= T) lo++; r = K[lo]; }
         const rail = (c.red ?? 0) + (c.orange ?? 0) + (c.blue ?? 0) + (c.green ?? 0);
         ce.innerHTML = r ? `${r[1]} buses<br>${r[2]} subway trains<br>${r[3]} commuter trains` : `${c.bus ?? 0} buses<br>${rail} subway trains<br>${c.cr ?? 0} commuter trains`; } }
